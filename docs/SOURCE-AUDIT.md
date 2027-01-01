@@ -32,12 +32,12 @@ the same public workflow at the recorded commit reproduces the build.
 | `/opt/metube/python/bin/python3`, `libpython3.13.so` | CPython | 3.13.15 | python.org official source tarball (`Python-3.13.15.tgz`, sha256 `c28d9d21…` pinned in `config.env`) | this repo's public CI, stage `python-src` |
 | `/opt/metube/bin/bgutil-pot` | bgutil-ytdlp-pot-provider-rs | v0.8.1 | github.com/jim60105/bgutil-ytdlp-pot-provider-rs (commit `185796c3…`) | this repo's public CI, stage `bgutil-src` (`cargo build --release --locked --features ffi`) |
 | `/opt/metube/bin/qjs` | quickjs-ng | v0.17.0 | github.com/quickjs-ng/quickjs (source sha256 `559bc4c4…` pinned in `config.env`) | this repo's public CI, stage `quickjs-src` (cmake, target `qjs_exe`) |
-| `/opt/metube/vendor/**` | 32 Python packages, versions locked by the upstream `uv.lock` | see `uv.lock` | PyPI **sdists** | this repo's public CI, stage `deps` (`uv pip install --no-binary=:all:`) |
+| `/opt/metube/vendor/**` | 31 Python packages, versions locked by the upstream `uv.lock` | see `uv.lock` | PyPI **sdists** | this repo's public CI, stage `deps` (`uv pip install --no-binary=:all:`) |
 | `/opt/metube/ui` | web UI (JavaScript, not native) | 2026.11.14 | upstream ui/ sources + downstream patches | this repo's public CI (pnpm / ng build) |
 
 Python dependencies (all built from sdist in CI, no prebuilt wheels):
 aiohappyeyeballs 2.7.1, aiohttp 3.14.5, aiosignal 1.4.0, anyio 4.16.0,
-attrs 26.1.0, bidict 0.24.1, brotli 1.2.1, brotlicffi 1.2.1.0,
+attrs 26.1.0, bidict 0.24.1, brotli 1.2.1,
 certifi 2026.10.23, cffi 2.1.1, charset-normalizer 3.5.2, curl-cffi 0.17.0,
 frozenlist 1.8.0, h11 0.16.0, idna 3.20, multidict 7.2.1, mutagen 1.48.1,
 propcache 0.5.4, pycparser 3.12, pycryptodomex 3.24.2,
