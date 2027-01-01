@@ -32,18 +32,27 @@ the same public workflow at the recorded commit reproduces the build.
 | `/opt/metube/python/bin/python3`, `libpython3.13.so` | CPython | 3.13.15 | python.org official source tarball (`Python-3.13.15.tgz`, sha256 `c28d9d21…` pinned in `config.env`) | this repo's public CI, stage `python-src` |
 | `/opt/metube/bin/bgutil-pot` | bgutil-ytdlp-pot-provider-rs | v0.8.1 | github.com/jim60105/bgutil-ytdlp-pot-provider-rs (commit `185796c3…`) | this repo's public CI, stage `bgutil-src` (`cargo build --release --locked --features ffi`) |
 | `/opt/metube/bin/qjs` | quickjs-ng | v0.17.0 | github.com/quickjs-ng/quickjs (source sha256 `559bc4c4…` pinned in `config.env`) | this repo's public CI, stage `quickjs-src` (cmake, target `qjs_exe`) |
-| `/opt/metube/vendor/**` | 33 Python packages, versions locked by the upstream `uv.lock` | see `uv.lock` | PyPI **sdists** | this repo's public CI, stage `deps` (`uv pip install --no-binary=:all:`) |
-| `/opt/metube/ui` | web UI (JavaScript, not native) | 2026.08.28 | upstream ui/ sources + downstream patches | this repo's public CI (pnpm / ng build) |
+| `/opt/metube/vendor/**` | 32 Python packages, versions locked by the upstream `uv.lock` | see `uv.lock` | PyPI **sdists** | this repo's public CI, stage `deps` (`uv pip install --no-binary=:all:`) |
+| `/opt/metube/ui` | web UI (JavaScript, not native) | 2026.11.14 | upstream ui/ sources + downstream patches | this repo's public CI (pnpm / ng build) |
 
 Python dependencies (all built from sdist in CI, no prebuilt wheels):
-aiohappyeyeballs 2.7.1, aiohttp 3.14.3, aiosignal 1.4.0, anyio 4.14.2,
-attrs 26.1.0, bidict 0.23.1, brotli 1.2.0, certifi 2026.7.22, cffi 2.1.1,
-charset-normalizer 3.5.1, curl_cffi 0.15.0, frozenlist 1.8.0, h11 0.16.0,
-idna 3.18, markdown-it-py 4.2.0, mdurl 0.1.2, multidict 6.7.1, mutagen 1.48.1,
-propcache 0.5.2, pycparser 3.0, pycryptodomex 3.23.0, pygments 2.20.0,
-python-engineio 4.13.5, python-socketio 5.16.4, requests 2.34.2, rich 15.0.0,
-simple-websocket 1.1.0, urllib3 2.7.0, watchfiles 1.2.0, websockets 17.0.1,
-wsproto 1.3.2, yarl 1.24.5, yt-dlp 2026.8.19, yt-dlp-ejs 0.8.0.
+aiohappyeyeballs 2.7.1, aiohttp 3.14.5, aiosignal 1.4.0, anyio 4.16.0,
+attrs 26.1.0, bidict 0.24.1, brotli 1.2.1, brotlicffi 1.2.1.0,
+certifi 2026.10.23, cffi 2.1.1, charset-normalizer 3.5.2, curl-cffi 0.17.0,
+frozenlist 1.8.0, h11 0.16.0, idna 3.20, multidict 7.2.1, mutagen 1.48.1,
+propcache 0.5.4, pycparser 3.12, pycryptodomex 3.24.2,
+python-engineio 4.15.1, python-socketio 5.18.1, requests 2.34.2,
+simple-websocket 1.1.0, typing-extensions 4.16.0, urllib3 2.8.0,
+watchfiles 1.3.0, websockets 17.4, wsproto 1.3.2, yarl 1.25.1,
+yt-dlp 2026.10.26, yt-dlp-ejs 0.8.0.
+
+`yt-dlp-ejs` supplies the YouTube n/sig challenge solver scripts; `quickjs-ng`
+(`/opt/metube/bin/qjs`) executes them. The launcher injects
+`{"js_runtimes": {"quickjs": {"path": "/opt/metube/bin/qjs"}}}` into
+`YTDL_OPTIONS` when the user has not configured a runtime, using an explicit
+path instead of relying on `PATH`. No remote JS components are downloaded at
+runtime (`--remote-components` is not enabled), so dependency updates ship with
+new deb releases.
 
 ## 3. The embedded V8 inside `bgutil-pot` (item S9 / V6)
 

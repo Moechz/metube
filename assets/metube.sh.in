@@ -24,9 +24,16 @@ PY="$METUBE_HOME/python/bin/python3"
 [ -z "${AUDIO_DOWNLOAD_DIR-}" ] && unset AUDIO_DOWNLOAD_DIR || true
 [ -z "${TEMP_DIR-}" ] && unset TEMP_DIR || true
 
-# -016：默认 JS 运行时。yt-dlp 解 YouTube web client 的 n/sig 签名需 JS 引擎，
-# 而其默认只启用 deno（本包不捆绑）；这里在用户未显式配置 js_runtimes 时
-# 默认注入包内 quickjs-ng(qjs)。幂等：用户已设 js_runtimes 则不覆盖。
+# 包策略：未配置下载目录时保持空值（拦截下载），不让上游 2026.11.14 的新默认值
+# "."（= /opt/metube，root 只读）绕过“必须显式选择下载目录”的闸门。
+# 注意用 ${VAR+x} 区分“未设置”和“用户显式设置为空”。
+[ -z "${DOWNLOAD_DIR+x}" ] && export DOWNLOAD_DIR=
+
+# 默认 JS 运行时。yt-dlp 解 YouTube web client 的 n/sig 签名需 JS 引擎，而
+# yt-dlp 2026.10.26 默认仍只启用 deno（本包不捆绑 deno）。包内 yt-dlp-ejs
+# 0.8.0 提供 n/sig 求解脚本，脚本由 quickjs-ng(qjs) 执行；这里在用户未显式
+# 配置 js_runtimes 时默认注入包内 qjs 的**绝对路径**（不再依赖 PATH）。
+# 幂等：用户已设 js_runtimes 则不覆盖（含 YTDL_OPTIONS_FILE 中的同名键）。
 export YTDL_OPTIONS="$("$PY" -c '
 import json, os, sys
 raw = os.environ.get("YTDL_OPTIONS")
@@ -38,18 +45,18 @@ if raw:
         sys.exit(0)
 else:
     o = {}
-o.setdefault("js_runtimes", {"quickjs": {}})
+o.setdefault("js_runtimes", {"quickjs": {"path": "/opt/metube/bin/qjs"}})
 sys.stdout.write(json.dumps(o))
 ' 2>/dev/null || printf '%s' "${YTDL_OPTIONS-}")"
 
 while :; do
   "$PY" app/main.py
   rc=$?
-  # 退出码 42 = 上游请求在线升级 yt-dlp 后重启。应用市场策略（S8）禁止
+  # 退出码 42 = 上游请求安排 yt-dlp 夜间更新后重启。应用市场策略（S8）禁止
   # 运行时在线安装依赖：忽略该请求，依赖升级一律随 deb 新版本分发。
   if [ "$rc" -ne 42 ]; then
     exit "$rc"
   fi
-  echo "[metube] yt-dlp 升级请求(exit 42)已忽略：请安装新版本 deb 获取依赖更新" >&2
+  echo "[metube] yt-dlp 夜间升级请求(exit 42)已忽略：请安装新版本 deb 获取依赖更新" >&2
   sleep 5
 done

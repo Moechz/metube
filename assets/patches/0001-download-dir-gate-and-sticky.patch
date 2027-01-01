@@ -1,15 +1,15 @@
 --- a/app/main.py
 +++ b/app/main.py
 @@ -21,7 +21,7 @@
- from watchfiles import DefaultFilter, Change, awatch
  
  import bg_tasks
+ import format_catalog
 -from ytdl import DownloadQueueNotifier, DownloadQueue, Download
 +from ytdl import DownloadQueueNotifier, DownloadQueue, Download, _metube_validate_custom_root
- from subscriptions import SubscriptionManager, SubscriptionNotifier, SubscriptionInfo, coerce_optional_bool
+ from download_options import DownloadOptions
+ from subscriptions import SubscriptionManager, SubscriptionNotifier, SubscriptionInfo, browse_playlist, coerce_optional_bool
  from yt_dlp.version import __version__ as yt_dlp_version
- 
-@@ -238,7 +238,13 @@
+@@ -304,7 +304,13 @@
          Sensitive or server-only keys (YTDL_OPTIONS, file-system paths, TLS
          settings, etc.) are intentionally excluded.
          """
@@ -22,9 +22,9 @@
 +            result['DEFAULT_FOLDER'] = _metube_sticky
 +        return result
  
-     def load_ytdl_options(self) -> tuple[bool, str]:
-         try:
-@@ -303,6 +309,40 @@
+     def _env_json(self, key: str):
+         """The JSON in an environment variable, parsed afresh (a reload reads the
+@@ -376,6 +382,40 @@
          return (True, '')
  
  config = Config()
@@ -65,16 +65,16 @@
  # Align root logger level with Config (keeps a single source of truth).
  # This re-applies the log level after Config loads, in case LOGLEVEL was
  # overridden by config file settings or differs from the environment variable.
-@@ -903,6 +943,34 @@
-         bool(o.get('folder')),
-         o['auto_start'],
+@@ -1095,6 +1135,34 @@
+         bool(options.folder),
+         options.auto_start,
      )
 +    # [metube-deb patch] Sticky download dir: an absolute folder typed in the web UI
 +    # becomes the effective download directory (validated: existing, outside system
 +    # locations, writable by the service user -- grant via NAS sharing settings).
 +    # It is remembered in STATE_DIR and re-adopted on restart / pre-filled in the UI.
 +    # Relative folders keep upstream semantics (a subfolder of the base directory).
-+    _metube_folder = o.get('folder') or ''
++    _metube_folder = options.folder or ''
 +    if _metube_folder.startswith('/'):
 +        _metube_rp = _metube_validate_custom_root(_metube_folder)
 +        if not _metube_rp:
@@ -88,7 +88,7 @@
 +        if not config.DOWNLOAD_DIR:
 +            _metube_save_sticky(_metube_rp)
 +            _metube_adopt_sticky(_metube_rp)
-+            o['folder'] = ''
++            options = options.replace(folder='')
 +        # else: env-configured base stays authoritative; the absolute folder is
 +        # used for this download only (handled in __calc_download_path).
 +    elif not config.DOWNLOAD_DIR:
@@ -97,10 +97,10 @@
 +            'status': 'error',
 +            'msg': 'Set a download folder before downloading.',
 +        }))
-     status = await dqueue.add(
-         o['url'],
-         o['download_type'],
-@@ -941,6 +1009,14 @@
+     status = await dqueue.add(url, options)
+     return web.Response(text=serializer.encode(status))
+ 
+@@ -1143,6 +1211,14 @@
  
  @routes.post(config.URL_PREFIX + 'retry')
  async def retry(request):
@@ -115,23 +115,25 @@
      # Singular by design, unlike the 'ids' batch endpoints: a retry re-extracts
      # the URL, so it can fail per item, and the caller removes that item's done
      # record only once it is confirmed re-queued. A batch form would have to
-@@ -1219,6 +1295,11 @@
+@@ -1470,6 +1546,11 @@
  
  def get_custom_dirs():
-     cache_ttl_seconds = 5
+     global _custom_dirs_cache
 +    # [metube-deb patch] Skip the filesystem scan while no download directory is
 +    # configured (neither env nor sticky), so the dropdown stays empty instead of
 +    # leaking runtime-internal paths.
 +    if not config.DOWNLOAD_DIR:
 +        return {'download_dir': [''], 'audio_download_dir': ['']}
      now = time.monotonic()
-     cache_key = (
-         config.DOWNLOAD_DIR,
+     key = (config.DOWNLOAD_DIR, config.AUDIO_DOWNLOAD_DIR, config.CUSTOM_DIRS_EXCLUDE_REGEX)
+     if (
 --- a/app/ytdl.py
 +++ b/app/ytdl.py
-@@ -1,5 +1,26 @@
- import os
- import shutil
+@@ -31,6 +31,29 @@
+ from url_guard import validate_url, install_socket_guard, socket_guard_scope, download_proxies
+ from urllib.parse import urlsplit
+ 
++
 +
 +# [metube-deb patch] Validation for UI-entered absolute download directories.
 +# Usable = absolute, no ".." traversal, resolves outside system/runtime locations,
@@ -153,10 +155,11 @@
 +    if not os.path.isdir(rp) or not os.access(rp, os.W_OK | os.X_OK):
 +        return None
 +    return rp
- import yt_dlp
- import collections
- import collections.abc
-@@ -1600,6 +1621,14 @@
++
+ log = logging.getLogger('ytdl')
+ 
+ 
+@@ -1789,6 +1812,14 @@
  
      def __calc_download_path(self, download_type, folder):
          base_directory = self.config.AUDIO_DOWNLOAD_DIR if download_type == 'audio' else self.config.DOWNLOAD_DIR

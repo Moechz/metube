@@ -2,10 +2,23 @@
 
 Packages [MeTube](https://github.com/alexta69/metube) (a web download UI for yt-dlp: playlists / subscriptions / quality selection) as a **deb** for **TOS** (TerraMaster Debian-based NAS, amd64 / arm64).
 
-**Highlights**: the deb ships a complete self-contained runtime (CPython 3.13 + all Python dependencies + Deno + the YouTube PO Token service). It does **not** depend on the NAS system Python — after `apt install` it just works.
+**Highlights**: the deb ships a complete self-contained runtime (CPython 3.13 + all Python dependencies + quickjs-ng(qjs) JS runtime + the YouTube PO Token service). It does **not** depend on the NAS system Python — after `apt install` it just works.
 
 - Requirements & acceptance: [PROJECT_REQUIREMENTS.md](PROJECT_REQUIREMENTS.md)
 - Technical design & handover: [PROJECT_HANDOVER_DOCS.md](PROJECT_HANDOVER_DOCS.md)
+
+## Bundled yt-dlp and JavaScript runtime
+
+- **yt-dlp 2026.10.26** and **yt-dlp-ejs 0.8.0**, installed from the versions
+  locked in upstream `uv.lock`. `yt-dlp-ejs` provides the YouTube n/sig solver
+  scripts; no remote JS components are downloaded at runtime.
+- **quickjs-ng v0.17.0** as `qjs` at `/opt/metube/bin/qjs` (yt-dlp's default
+  runtime is still `deno`, which this package does not ship).
+- The launcher (`/usr/bin/metube`) injects
+  `{"js_runtimes": {"quickjs": {"path": "/opt/metube/bin/qjs"}}}` into
+  `YTDL_OPTIONS` only when the user has not configured a runtime, so it uses an
+  explicit path and never depends on `PATH`.
+- Dependency updates ship with new deb releases (no runtime online installs).
 
 ---
 

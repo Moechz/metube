@@ -594,18 +594,26 @@ stage_stage() {
   # 源码级审计说明（回应应用市场 S9/V6/T1/S4：逐组件列出源码来源/构建方式/可复现审计）
   cp "$SCRIPT_DIR/docs/SOURCE-AUDIT.md" "$STAGE_DIR/usr/share/doc/metube/SOURCE-AUDIT.md" 2>/dev/null \
     || warn "缺少 docs/SOURCE-AUDIT.md（审计说明文档）"
+
+  # 依赖版本（上游 uv.lock 锁定；写入 BUILD-INFO/变更日志并在 verify 阶段断言）
+  local YTDLP_VER EJS_VER
+  YTDLP_VER=$(sed -n "s/^__version__ = '\([^']*\)'/\1/p" "$M/vendor/yt_dlp/version.py" 2>/dev/null | head -1)
+  EJS_VER=$(sed -n "s/^__version__ = version = '\([^']*\)'/\1/p" "$M/vendor/yt_dlp_ejs/_version.py" 2>/dev/null | head -1)
+  [ -n "$YTDLP_VER" ] || die "无法读取 vendor/yt_dlp 版本"
+  [ -n "$EJS_VER" ] || die "无法读取 vendor/yt_dlp_ejs 版本"
+
   {
     echo "metube ($METUBE_VERSION-$PKG_RELEASE) TOS; urgency=medium"
     echo ""
     echo "  * 基于 MeTube 上游 $METUBE_VERSION 打包"
     echo "  * 包内运行时全部由公开 CI 从源码构建（CPython 官方源码、bgutil"
     echo "    Rust 源码、quickjs-ng C 源码、Python 依赖 sdist）——应用市场 V6 整改"
-    echo "  * -016: 捆绑 quickjs-ng(qjs) 作为 yt-dlp JS 挑战解密运行时，修复"
-    echo "    web client 因缺 JS runtime 导致格式缺失/下载失败（早期 deno 被误删）"
-    echo "  * -017: 端口收敏（metube/pot 均仅监听 127.0.0.1，外部经 TOS nginx）；"
-    echo "    新增源码级审计说明 /usr/share/doc/metube/SOURCE-AUDIT.md"
-    echo "  * -018: config.ini 的 platform 随架构生成（x86_64/aarch64），修复 aarch64"
-    echo "    包被应用市场判定 platform 与包架构不一致"
+    echo "  * 捆绑 yt-dlp $YTDLP_VER 与 yt-dlp-ejs $EJS_VER（上游 uv.lock 锁定；"
+    echo "    ejs 提供 YouTube n/sig 内置 solver，无需运行时下载远程组件）"
+    echo "  * 继续捆绑 quickjs-ng(qjs) 作为 JS 运行时；启动器默认注入"
+    echo "    js_runtimes={\"quickjs\":{\"path\":\"/opt/metube/bin/qjs\"}}（显式路径，不依赖 PATH）"
+    echo "  * verify 阶段断言 yt-dlp/yt-dlp-ejs 版本与 qjs 存在，防止依赖回退"
+    echo "  * 继承 -016/-017/-018：qjs JS 运行时、回环监听、config.ini platform 随架构"
     echo ""
     echo " -- $MAINTAINER  $(date -R 2>/dev/null || date '+%a, %d %b %Y %H:%M:%S %z')"
   } > "$STAGE_DIR/usr/share/doc/metube/changelog.Debian"
@@ -627,6 +635,8 @@ built-at: $(date -u '+%Y-%m-%dT%H:%M:%SZ')
 packaging-commit: ${BUILD_GIT_SHA:-local-dev}
 ci-run: ${BUILD_RUN_URL:-local-dev-build}
 metube-upstream: $METUBE_VERSION
+yt-dlp: $YTDLP_VER (origin: PyPI, version locked by upstream uv.lock)
+yt-dlp-ejs: $EJS_VER (origin: PyPI, version locked by upstream uv.lock)
 python: $PBS_PYTHON (origin: $PYTHON_ORIGIN, source: https://www.python.org/ftp/python/$PBS_PYTHON/Python-$PBS_PYTHON.tgz, sha256: ${CPYTHON_SRC_SHA256:-n/a})
 bgutil-pot: $BGUTIL_VERSION (origin: $BGUTIL_ORIGIN${BGUTIL_COMMIT:+, commit: $BGUTIL_COMMIT})
 quickjs: $QUICKJS_VERSION (origin: $QJS_ORIGIN, source: https://github.com/quickjs-ng/quickjs, sha256: ${QUICKJS_SRC_SHA256:-n/a})
@@ -667,13 +677,20 @@ Build mode: $BUILD_MODE / vendor: $VENDOR_MODE
 | PO Token server | /opt/metube/bin/bgutil-pot | $BG_ROW |
 | JS runtime (qjs) | /opt/metube/bin/qjs | $QJS_ROW |
 | Python dependencies | /opt/metube/vendor | $VENDOR_ROW |
+| yt-dlp | /opt/metube/vendor/yt_dlp | PyPI yt-dlp $YTDLP_VER, version locked by upstream uv.lock | upstream release, installed by stage deps |
+| JS challenge solver | /opt/metube/vendor/yt_dlp_ejs | PyPI yt-dlp-ejs $EJS_VER, version locked by upstream uv.lock | upstream release, installed by stage deps |
 | Web UI | /opt/metube/ui | upstream ui/ sources (tag $METUBE_VERSION) + assets/patches | this repo's public workflow, stage ui (pnpm/ng build) |
 | ffmpeg / aria2 | system (not bundled) | Ubuntu/TOS apt packages | dpkg dependencies |
 
-quickjs-ng (qjs) is bundled as the yt-dlp JS challenge runtime: the web player
-client requires n/sig signature solving, and yt-dlp defaults to deno which this
-package does not ship. The metube launcher exports YTDL_OPTIONS with
-{"js_runtimes": {"quickjs": {}}} unless the user overrides it explicitly.
+quickjs-ng (qjs) is bundled as the yt-dlp JS runtime: the web player client
+requires n/sig signature solving, and yt-dlp 2026.10.26 defaults to deno, which
+this package does not ship. The metube launcher exports YTDL_OPTIONS with
+{"js_runtimes": {"quickjs": {"path": "/opt/metube/bin/qjs"}}} unless the user
+overrides it explicitly.
+
+yt-dlp-ejs $EJS_VER is installed from the Python package locked by upstream
+uv.lock. It supplies the n/sig solver scripts, so no remote components
+(--remote-components / ejs:github / ejs:npm) need to be downloaded at runtime.
 
 Audit: rerun the same public GitHub Actions workflow and compare artifacts.
 A compat build (local development) bundles third-party prebuilt runtimes and is
@@ -704,7 +721,10 @@ stage_verify() {
   log "校验关键路径..."
   local p
   for p in "$M/app/main.py" "$M/ui/dist/metube/browser/index.html" \
-           "$M/vendor/yt_dlp" "$M/vendor/yt_dlp_plugins/extractor/getpot_bgutil.py" \
+           "$M/vendor/yt_dlp" "$M/vendor/yt_dlp_ejs" \
+           "$M/vendor/yt_dlp_ejs/yt/solver/core.min.js" \
+           "$M/vendor/yt_dlp_ejs/yt/solver/lib.min.js" \
+           "$M/vendor/yt_dlp_plugins/extractor/getpot_bgutil.py" \
            "$M/python/bin/python3" "$M/bin/bgutil-pot" "$M/bin/qjs" "$M/BUILD-INFO" \
            "$STAGE_DIR/usr/share/doc/metube/PROVENANCE.md" \
            "$STAGE_DIR/usr/share/doc/metube/SOURCE-AUDIT.md" \
@@ -739,6 +759,18 @@ stage_verify() {
     warn "发现 deno 随包（-011 起应彻底移除）"; fail=1
   fi
   [ -x "$M/bin/qjs" ] || { warn "缺少 qjs（quickjs-ng JS 运行时）"; fail=1; }
+
+  # 依赖版本断言：上游 uv.lock 锁定 yt-dlp 2026.10.26 + yt-dlp-ejs 0.8.0；
+  # 任一版本漂移都失败（防止构建缓存/依赖导出把旧版本带进包）。
+  local ytdlp_ver ejs_ver
+  ytdlp_ver=$(sed -n "s/^__version__ = '\([^']*\)'/\1/p" "$M/vendor/yt_dlp/version.py" 2>/dev/null | head -1)
+  [ "$ytdlp_ver" = "2026.10.26" ] \
+    || { warn "yt-dlp 版本为 '$ytdlp_ver'，应为 2026.10.26（上游 uv.lock 锁定）"; fail=1; }
+  ejs_ver=$(sed -n "s/^__version__ = version = '\([^']*\)'/\1/p" "$M/vendor/yt_dlp_ejs/_version.py" 2>/dev/null | head -1)
+  [ "$ejs_ver" = "0.8.0" ] \
+    || { warn "yt-dlp-ejs 版本为 '$ejs_ver'，应为 0.8.0"; fail=1; }
+  grep -q '"/opt/metube/bin/qjs"' "$STAGE_DIR/usr/bin/metube" \
+    || { warn "启动器未注入 quickjs 显式路径 /opt/metube/bin/qjs"; fail=1; }
 
   # 应用市场规则：config.ini 的 platform 必须与包架构一致，否则后台报
   # "Platform mismatch: the platform bound architecture is aarch64, but the
